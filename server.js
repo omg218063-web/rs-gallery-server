@@ -18,7 +18,7 @@ const auth = (req, res, next) => {
 };
 
 // ---- helpers ----
-const strip = p => { if (!p) return p; const { cost, code, th, ...r } = p; return r; };
+const strip = p => { if (!p) return p; const { cost, code, th, sup, ...r } = p; return r; };
 const imgUrl = (p, i) => '/api/img/' + p._id + '/' + i + '?v=' + new Date(p.updatedAt || 0).getTime();
 const withImg = p => ({ ...p, imgs: p.ni ? [imgUrl(p, p.ht ? 't' : 0)] : [] });
 const listPipe = hide => [
@@ -33,7 +33,7 @@ const listPipe = hide => [
 let PL = null, PLt = 0;
 const plist = async () => {
   if (PL && Date.now() - PLt < 45000) return PL;
-  const l = await Product.aggregate(listPipe({ imgs: 0, th: 0, cost: 0, code: 0 }));
+  const l = await Product.aggregate(listPipe({ imgs: 0, th: 0, cost: 0, code: 0, sup: 0 }));
   PL = l.map(withImg); PLt = Date.now();
   return PL;
 };
@@ -113,7 +113,7 @@ app.post('/api/chat', w(async (req, res) => {
   if (!merged.length || merged[merged.length - 1].role !== 'user') return res.status(400).json({ error: 'No question' });
   const last = merged[merged.length - 1].text;
 
-  // products (customers' view only: no cost, no supplier code)
+  // products (customers' view only: no cost, no supplier, no code)
   const all = await Product.find().select('n p o c s d dm colors sizes r sold stock').lean();
   const cats = Array.isArray(c.cats) ? c.cats : [];
   const cn = (cid, sid) => { const m = cats.find(x => x.id === cid) || {}, s = (m.subs || []).find(x => x.id === sid) || {}; return (m.n || cid || '') + (s.n ? '/' + s.n : ''); };
@@ -133,7 +133,7 @@ app.post('/api/chat', w(async (req, res) => {
 দোকানের তথ্য:
 - পণ্য: ফ্যাশন, বিউটি, বাচ্চাদের জিনিস, গ্যাজেট ও খাবার। সারা বাংলাদেশে ডেলিভারি।
 - ডেলিভারি চার্জ: ঢাকার ভেতরে ৳${c.in || 60}, ঢাকার বাইরে ৳${c.out || 120}। ৳${c.freeDel ?? 3000} বা তার বেশি কিনলে ফ্রি ডেলিভারি (০ হলে ফ্রি ডেলিভারি নেই)। ন্যূনতম অর্ডার ৳${c.minOrder ?? 300}।
-- পেমেন্ট: যেসব পণ্যে "ডেলিভারি চার্জ অগ্রিম" লেখা, সেখানে শুধু ডেলিভারি চার্জ বিকাশ/নগদ সেন্ড মানি করতে হয় (নম্বর ${c.bk || '01951639460'}) এবং পণ্যের দাম পণ্য হাতে পেয়ে দিতে হয়। "ক্যাশ অন ডেলিভারি" লেখা পণ্যে অগ্রিম লাগে না। আগের অর্ডারে সমস্যা থাকলে অগ্রিম চার্জ দিতে হতে পারে। অগ্রিমের কারণ: ${String(c.advNote || 'অনেক অর্ডার ফেরত আসে, তাই ডেলিভারি খরচ নিশ্চিত করতে অগ্রিম নেওয়া হয়।').replace(/\s+/g, ' ')}
+- পেমেন্ট: যেসব পণ্যে "ডেলিভারি চার্জ অগ্রিম" লেখা, সেখানে শুধু ডেলিভারি চার্জ বিকাশ/নগদ সেন্ড মানি করতে হয় (নম্বর ${c.bk || '01951639460'}) এবং পণ্যের দাম পণ্য হাতে পেয়ে দিতে হয়। "ক্যাশ অন ডেলিভারি" লেখা পণ্যে অগ্রিম লাগে না। যেকোনো অর্ডারে কাস্টমার চাইলে Checkout-এ "পুরো টাকা অগ্রিম" বেছে নিয়ে পুরো টাকা আগেই দিতে পারে, তখন পণ্য হাতে পেয়ে কিছু দিতে হয় না। আগের অর্ডারে সমস্যা থাকলে অগ্রিম চার্জ দিতে হতে পারে। অগ্রিমের কারণ: ${String(c.advNote || 'অনেক অর্ডার ফেরত আসে, তাই ডেলিভারি খরচ নিশ্চিত করতে অগ্রিম নেওয়া হয়।').replace(/\s+/g, ' ')}
 - অর্ডার: পণ্যের পাতায় Buy Now বা Add to Cart, তারপর Checkout-এ নাম, মোবাইল ও ঠিকানা দিয়ে কনফার্ম।
 - যোগাযোগ: WhatsApp ${c.wa || '8801951639460'}, ফোন ${c.ph1 || ''} ও ${c.ph2 || ''}, ইমেইল ${c.mail || ''}।
 ${c.chatInfo ? 'দোকানের অতিরিক্ত নিয়ম/তথ্য:\n' + c.chatInfo + '\n' : ''}
@@ -175,6 +175,7 @@ app.post('/api/orders', w(async (req, res) => {
   if (!its.length || !b.name || !b.ph || !b.a) return res.status(400).json({ error: 'Missing fields' });
   const c = await cfg(), inside = b.z === 'in', base = inside ? +(c.in || 60) : +(c.out || 120);
   const minO = +(c.minOrder ?? 300), freeD = +(c.freeDel ?? 3000);
+  const supName = id => ((c.sups || []).find(x => x.id === id) || {}).n || '';
   let items = [], price = 0, charge = false, profit = 0;
   const want = {};
   for (const it of its) {
@@ -183,7 +184,7 @@ app.post('/api/orders', w(async (req, res) => {
     const q = Math.max(1, Math.min(+it.qty || 1, 20)), amt = p.p * q, trk = typeof p.stock === 'number';
     want[it.pid] = (want[it.pid] || 0) + q;
     if (trk && p.stock < want[it.pid]) return res.status(409).json({ error: p.stock > 0 ? p.n + ': মাত্র ' + p.stock + 'টি আছে' : p.n + ': স্টক শেষ' });
-    items.push({ pid: it.pid, name: p.n, qty: q, size: it.size || '', color: it.color || '', amt, dm: p.dm || 'charge', code: p.code || '', trk });
+    items.push({ pid: it.pid, name: p.n, qty: q, size: it.size || '', color: it.color || '', amt, dm: p.dm || 'charge', code: p.code || '', sup: p.sup || '', supn: supName(p.sup), trk });
     price += amt;
     if (p.cost > 0) profit += (p.p - p.cost) * q;
     if (p.dm !== 'cod') charge = true;
@@ -192,10 +193,14 @@ app.post('/api/orders', w(async (req, res) => {
   if (price < minO) return res.status(400).json({ error: 'Minimum order is ৳' + minO });
   const h = await history(b.ph, b.cid, b.a), risky = isRisky(h, c);
   const free = freeD > 0 && price >= freeD && !risky;
-  const del = free ? 0 : base, adv = (charge || risky) ? del : 0;
-  if (adv > 0 && (!b.bk || !b.trx)) return res.status(402).json({ error: 'Advance delivery charge required', risk: risky, adv });
+  const del = free ? 0 : base;
+  const full = !!b.full;
+  const delp = (charge || risky) ? del : 0;
+  const adv = full ? price + delp : delp;
+  const due = full ? 0 : price;
+  if (adv > 0 && (!b.bk || !b.trx)) return res.status(402).json({ error: 'Advance payment required', risk: risky, adv });
   const o = await Order.create({
-    items, price, profit, delivery: adv, adv, due: price,
+    items, price, profit, delivery: delp, adv, due, full,
     item: items.map(i => i.name + (i.size || i.color ? ' (' + [i.size, i.color].filter(Boolean).join('/') + ')' : '') + ' x' + i.qty).join(', '),
     name: b.name, ph: b.ph, phn: normPh(b.ph), a: b.a, akey: akey(b.a), z: inside ? 'Inside Dhaka' : 'Outside Dhaka',
     bk: b.bk || '', trx: b.trx || '', cid: String(b.cid || ''), st: 'New',
