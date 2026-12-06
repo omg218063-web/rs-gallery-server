@@ -1,4 +1,4 @@
-const express = require('express'), cors = require('cors'), mongoose = require('mongoose');
+const express = require('express'), cors = require('cors'), mongoose = require('mongoose'), path = require('path');
 const app = express();
 app.set('trust proxy', 1);
 app.use(cors());
@@ -54,6 +54,12 @@ const history = async (ph, cid, addr) => {
 const isRisky = (h, c) => { const t = +(c.riskBad ?? 1); return t > 0 && h.bad >= t; };
 
 app.get('/', (req, res) => res.send('RS Gallery API running'));
+
+// admin panel script (loaded by the site only when you open Admin)
+app.get('/admin.js', (req, res) => {
+  res.set({ 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-cache' });
+  res.sendFile(path.join(__dirname, 'admin.js'));
+});
 
 app.get('/api/products', w(async (req, res) => res.json(await plist())));
 app.get('/api/products/:id', w(async (req, res) => {
