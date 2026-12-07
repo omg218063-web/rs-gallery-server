@@ -40,6 +40,15 @@ const plist = async () => {
 const bust = () => { PL = null; };
 
 const BAD = ['Returned', 'Cancelled', 'Failed'];
+// flash discount (switches itself off when the end time passes)
+const flash = c => { const f = c.flash; return f && f.on === '1' && +f.end > Date.now() ? f : null; };
+const fpc = (p, c) => {
+  const f = flash(c); if (!f) return 0;
+  const m = f.mode || 'all';
+  const ok = m === 'all' || (m === 'cats' && (f.cats || []).includes(p.c)) || (m === 'prods' && (f.pids || []).includes(String(p._id)));
+  return ok ? Math.min(90, Math.max(1, +f.pct || 0)) : 0;
+};
+const eff = (p, c) => { const x = fpc(p, c); return x ? Math.round(p.p * (1 - x / 100)) : p.p; };
 const normPh = s => { let d = String(s || '').replace(/\D/g, ''); if (d.startsWith('880')) d = d.slice(2); if (d.length === 10) d = '0' + d; return d.slice(-11); };
 const akey = a => String(a || '').toLowerCase().replace(/[^a-z0-9\u0980-\u09ff]/g, '').slice(0, 40);
 const history = async (ph, cid, addr) => {
@@ -133,14 +142,14 @@ app.post('/api/chat', w(async (req, res) => {
     if (i > 0) list = [list[i], ...list.slice(0, i), ...list.slice(i + 1)];
   }
   const stockTxt = p => typeof p.stock === 'number' ? (p.stock > 0 ? 'স্টকে আছে: ' + p.stock + 'টি' : 'স্টক শেষ') : 'স্টক সীমাহীন';
-  const line = p => `id=${p._id} | ${p.n} | ৳${p.p}${p.o > p.p ? ' (আগের দাম ৳' + p.o + ')' : ''} | ${cn(p.c, p.s)} | ${stockTxt(p)} | ${p.dm === 'cod' ? 'ক্যাশ অন ডেলিভারি, ডেলিভারি চার্জ নেই' : 'ডেলিভারি চার্জ অগ্রিম দিতে হয়'} | রং: ${(p.colors || []).join(', ') || '-'} | সাইজ: ${(p.sizes || []).join(', ') || '-'} | রেটিং: ${p.r || '-'} | বিবরণ: ${String(p.d || '').replace(/\s+/g, ' ').slice(0, 300)}`;
+  const line = p => `id=${p._id} | ${p.n} | ৳${eff(p, c)}${eff(p, c) < p.p ? ' (ফ্ল্যাশ ছাড় চলছে, সাধারণ দাম ৳' + p.p + ')' : (p.o > p.p ? ' (আগের দাম ৳' + p.o + ')' : '')} | ${cn(p.c, p.s)} | ${stockTxt(p)} | ${p.dm === 'cod' ? 'ক্যাশ অন ডেলিভারি, ডেলিভারি চার্জ নেই' : 'ডেলিভারি চার্জ অগ্রিম দিতে হয়'} | রং: ${(p.colors || []).join(', ') || '-'} | সাইজ: ${(p.sizes || []).join(', ') || '-'} | রেটিং: ${p.r || '-'} | বিবরণ: ${String(p.d || '').replace(/\s+/g, ' ').slice(0, 300)}`;
 
   const sys = `তুমি "RS Gallery Shop"-এর "${nm}" অনলাইন সহকারী। তুমি একটি AI সহকারী, কেউ জিজ্ঞাসা করলে সৎভাবে সেটা বলবে। উত্তর বাংলায় দাও (কাস্টমার ইংরেজিতে লিখলে ইংরেজিতে)। ছোট, বন্ধুত্বপূর্ণ ও পরিষ্কার উত্তর দাও (সর্বোচ্চ ৫-৬ লাইন)।
 দোকানের তথ্য:
 - পণ্য: ফ্যাশন, বিউটি, বাচ্চাদের জিনিস, গ্যাজেট ও খাবার। সারা বাংলাদেশে ডেলিভারি।
 - ডেলিভারি চার্জ: ঢাকার ভেতরে ৳${c.in || 60}, ঢাকার বাইরে ৳${c.out || 120}। ৳${c.freeDel ?? 3000} বা তার বেশি কিনলে ফ্রি ডেলিভারি (০ হলে ফ্রি ডেলিভারি নেই)। ন্যূনতম অর্ডার ৳${c.minOrder ?? 300}।
 - পেমেন্ট: যেসব পণ্যে "ডেলিভারি চার্জ অগ্রিম" লেখা, সেখানে শুধু ডেলিভারি চার্জ বিকাশ/নগদ সেন্ড মানি করতে হয় (নম্বর ${c.bk || '01951639460'}) এবং পণ্যের দাম পণ্য হাতে পেয়ে দিতে হয়। "ক্যাশ অন ডেলিভারি" লেখা পণ্যে অগ্রিম লাগে না। যেকোনো অর্ডারে কাস্টমার চাইলে Checkout-এ "পুরো টাকা অগ্রিম" বেছে নিয়ে পুরো টাকা আগেই দিতে পারে, তখন পণ্য হাতে পেয়ে কিছু দিতে হয় না। আগের অর্ডারে সমস্যা থাকলে অগ্রিম চার্জ দিতে হতে পারে। অগ্রিমের কারণ: ${String(c.advNote || 'অনেক অর্ডার ফেরত আসে, তাই ডেলিভারি খরচ নিশ্চিত করতে অগ্রিম নেওয়া হয়।').replace(/\s+/g, ' ')}
-- অর্ডার: পণ্যের পাতায় Buy Now বা Add to Cart, তারপর Checkout-এ নাম, মোবাইল ও ঠিকানা দিয়ে কনফার্ম।
+${flash(c) ? '- ফ্ল্যাশ ডিসকাউন্ট চলছে: ' + (c.flash.mode === 'all' ? 'সব পণ্যে ' : 'বাছাই করা পণ্যে ') + (+c.flash.pct) + '% ছাড়। এটা সীমিত সময়ের অফার, শেষ হওয়ার সময় ' + new Date(+c.flash.end + 6 * 3600e3).toISOString().slice(0, 16).replace('T', ' ') + ' (বাংলাদেশ সময়)।\n' : ''}- অর্ডার: পণ্যের পাতায় Buy Now বা Add to Cart, তারপর Checkout-এ নাম, মোবাইল ও ঠিকানা দিয়ে কনফার্ম।
 - যোগাযোগ: WhatsApp ${c.wa || '8801951639460'}, ফোন ${c.ph1 || ''} ও ${c.ph2 || ''}, ইমেইল ${c.mail || ''}।
 ${c.chatInfo ? 'দোকানের অতিরিক্ত নিয়ম/তথ্য:\n' + c.chatInfo + '\n' : ''}
 নিয়ম:
@@ -187,12 +196,12 @@ app.post('/api/orders', w(async (req, res) => {
   for (const it of its) {
     const p = await Product.findById(it.pid).lean();
     if (!p) continue;
-    const q = Math.max(1, Math.min(+it.qty || 1, 20)), amt = p.p * q, trk = typeof p.stock === 'number';
+    const q = Math.max(1, Math.min(+it.qty || 1, 20)), unit = eff(p, c), amt = unit * q, trk = typeof p.stock === 'number';
     want[it.pid] = (want[it.pid] || 0) + q;
     if (trk && p.stock < want[it.pid]) return res.status(409).json({ error: p.stock > 0 ? p.n + ': মাত্র ' + p.stock + 'টি আছে' : p.n + ': স্টক শেষ' });
     items.push({ pid: it.pid, name: p.n, qty: q, size: it.size || '', color: it.color || '', amt, dm: p.dm || 'charge', code: p.code || '', sup: p.sup || '', supn: supName(p.sup), trk });
     price += amt;
-    if (p.cost > 0) profit += (p.p - p.cost) * q;
+    if (p.cost > 0) profit += (unit - p.cost) * q;
     if (p.dm !== 'cod') charge = true;
   }
   if (!items.length) return res.status(404).json({ error: 'Products not found' });
