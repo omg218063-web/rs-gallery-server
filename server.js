@@ -62,6 +62,15 @@ const history = async (ph, cid, addr) => {
 };
 const isRisky = (h, c) => { const t = +(c.riskBad ?? 1); return t > 0 && h.bad >= t; };
 
+// phone notification for new orders (ntfy and/or Telegram). Only order no., total and product name are sent.
+const notify = async (title, text) => {
+  const t = process.env.NTFY_TOPIC, tk = process.env.TELEGRAM_BOT_TOKEN, ch = process.env.TELEGRAM_CHAT_ID, jobs = [];
+  if (t) jobs.push(fetch('https://ntfy.sh/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ topic: t, title, message: text, priority: 4, tags: ['shopping_cart'] }) }));
+  if (tk && ch) jobs.push(fetch('https://api.telegram.org/bot' + tk + '/sendMessage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chat_id: ch, text: title + '\n' + text }) }));
+  const r = await Promise.allSettled(jobs);
+  return r.some(x => x.status === 'fulfilled' && x.value.ok);
+};
+
 app.get('/', (req, res) => res.send('RS Gallery API running'));
 
 // admin panel script (loaded by the site only when you open Admin)
@@ -226,6 +235,8 @@ app.post('/api/orders', w(async (req, res) => {
     if (i.trk) await Product.updateOne({ _id: i.pid, stock: { $type: 'number' } }, { $inc: { stock: -i.qty } });
   }
   bust();
+  notify('🛒 নতুন অর্ডার #' + String(o._id).slice(-6).toUpperCase(),
+    '৳' + price + (full ? ' • পুরো টাকা অগ্রিম' : adv ? ' • অগ্রিম ৳' + adv : ' • ক্যাশ অন ডেলিভারি') + ' • ' + items[0].name + (items.length > 1 ? ' +' + (items.length - 1) + 'টি' : '') + ' • ' + (inside ? 'ঢাকার ভেতরে' : 'ঢাকার বাইরে')).catch(() => {});
   res.json({ ok: 1, id: o._id });
 }));
 app.get('/api/my-orders', w(async (req, res) => {
@@ -236,6 +247,8 @@ app.get('/api/my-orders', w(async (req, res) => {
 
 // Admin
 app.post('/api/admin/login', auth, (req, res) => res.json({ ok: 1 }));
+app.get('/api/admin/notify', auth, (req, res) => res.json({ ntfy: !!process.env.NTFY_TOPIC, tg: !!(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID) }));
+app.post('/api/admin/notify', auth, w(async (req, res) => res.json({ sent: await notify('🔔 টেস্ট নোটিফিকেশন', 'RS Gallery-র নোটিফিকেশন ঠিকমতো কাজ করছে ✅') })));
 app.get('/api/admin/stats', auth, w(async (req, res) => {
   const os = await Order.find().lean(), t = day(), v = await Visit.findById(t).lean();
   const refs = await Visit.find({ _id: /^r:/ }).lean();
